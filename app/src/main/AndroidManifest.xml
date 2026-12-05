@@ -3,6 +3,7 @@
 
     <application
         android:label="Reel Counter"
+        android:icon="@drawable/icon"
         android:theme="@android:style/Theme.DeviceDefault">
 
         <activity
