@@ -3,16 +3,19 @@ package com.example.reelcounter
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.TextView
+import android.widget.Toast
 import java.time.LocalDate
 
 class ReelService : AccessibilityService() {
     private var bubble: TextView? = null
     private var lastIndex = -1
+    private var lastEventTime = 0L
     private val insta = "com.instagram.android"
 
     override fun onServiceConnected() {
@@ -41,6 +44,8 @@ class ReelService : AccessibilityService() {
             val current = rootInActiveWindow?.packageName?.toString()
             if (current != null && current != insta) {
                 bubble?.visibility = View.GONE
+                lastIndex = -1
+                lastEventTime = 0L
             }
         }
         if (event.packageName?.toString() != insta) return
@@ -49,19 +54,48 @@ class ReelService : AccessibilityService() {
         val id = event.source?.viewIdResourceName ?: return
         if (!id.contains("clips_viewer_view_pager")) return
 
-        val prefs = getSharedPreferences("reels", MODE_PRIVATE)
-        val today = LocalDate.now().toString()
-        var count = if (prefs.getString("date", "") == today)
-            prefs.getInt("count", 0) else 0
+        val today = LocalDate.now()
 
+        // time spent (gap between scroll events, capped at 90s)
+        val now = SystemClock.elapsedRealtime()
+        var addMs = 0L
+        if (lastEventTime > 0) {
+            addMs = minOf(now - lastEventTime, 90_000L)
+        }
+        lastEventTime = now
+
+        // reel count
+        var addReel = 0
         val index = event.fromIndex
         if (index >= 0 && index != lastIndex) {
-            if (index > lastIndex) count++
+            if (index > lastIndex) addReel = 1
             lastIndex = index
         }
-        prefs.edit().putString("date", today).putInt("count", count).apply()
 
-        bubble?.text = "🎬 $count"
+        Store.add(this, today, addReel, addMs)
+
+        // limit check + warning
+        val lvl = Store.level(this)
+        val warned = Store.warned(this)
+        if (lvl > warned) {
+            Store.setWarned(this, lvl)
+            if (lvl == 2) {
+                Store.breach(this)
+                Toast.makeText(this, "🔥 Limit cross ho gayi! Streak khatam.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "⚠️ Limit ke paas ho. Agla reel streak tod sakta hai!", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        val count = Store.count(this, today)
+        val ms = Store.millis(this, today)
+        bubble?.text = "🎬 $count • ${Store.fmt(ms)}"
+        val bg = when (lvl) {
+            2 -> Color.argb(210, 211, 47, 47)
+            1 -> Color.argb(210, 255, 143, 0)
+            else -> Color.argb(180, 0, 0, 0)
+        }
+        bubble?.setBackgroundColor(bg)
         bubble?.visibility = View.VISIBLE
     }
 
