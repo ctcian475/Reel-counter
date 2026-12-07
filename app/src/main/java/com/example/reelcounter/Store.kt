@@ -1,6 +1,7 @@
 package com.example.reelcounter
 
 import android.content.Context
+import android.graphics.Color
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -51,6 +52,16 @@ object Store {
     fun dark(c: Context): Boolean = p(c).getBoolean("dark", true)
     fun setDark(c: Context, v: Boolean) {
         p(c).edit().putBoolean("dark", v).apply()
+    }
+
+    // ---- overlay look ----
+    fun icon(c: Context): String = p(c).getString("icon", "🎬") ?: "🎬"
+    fun setIcon(c: Context, v: String) {
+        p(c).edit().putString("icon", v).apply()
+    }
+    fun bubbleColor(c: Context): Int = p(c).getInt("bubble", Color.BLACK)
+    fun setBubbleColor(c: Context, v: Int) {
+        p(c).edit().putInt("bubble", v).apply()
     }
 
     // ---- limit state: 0 ok, 1 near/at limit, 2 crossed ----

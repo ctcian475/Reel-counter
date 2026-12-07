@@ -3,6 +3,8 @@ package com.example.reelcounter
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -21,8 +23,10 @@ class ReelService : AccessibilityService() {
     override fun onServiceConnected() {
         val view = TextView(this)
         view.setTextColor(Color.WHITE)
-        view.setBackgroundColor(Color.argb(180, 0, 0, 0))
-        view.setPadding(24, 12, 24, 12)
+        view.textSize = 16f
+        view.setTypeface(view.typeface, Typeface.BOLD)
+        view.background = pill(Color.argb(200, 0, 0, 0))
+        view.setPadding(32, 14, 32, 14)
         view.visibility = View.GONE
 
         val params = WindowManager.LayoutParams(
@@ -89,14 +93,22 @@ class ReelService : AccessibilityService() {
 
         val count = Store.count(this, today)
         val ms = Store.millis(this, today)
-        bubble?.text = "🎬 $count • ${Store.fmt(ms)}"
+        bubble?.text = "${Store.icon(this)} $count • ${Store.fmt(ms)}"
+        val base = Store.bubbleColor(this)
         val bg = when (lvl) {
-            2 -> Color.argb(210, 211, 47, 47)
-            1 -> Color.argb(210, 255, 143, 0)
-            else -> Color.argb(180, 0, 0, 0)
+            2 -> Color.argb(220, 211, 47, 47)
+            1 -> Color.argb(220, 255, 143, 0)
+            else -> Color.argb(200, Color.red(base), Color.green(base), Color.blue(base))
         }
-        bubble?.setBackgroundColor(bg)
+        bubble?.background = pill(bg)
         bubble?.visibility = View.VISIBLE
+    }
+
+    private fun pill(color: Int): GradientDrawable {
+        val g = GradientDrawable()
+        g.setColor(color)
+        g.cornerRadius = 80f
+        return g
     }
 
     override fun onInterrupt() {}
