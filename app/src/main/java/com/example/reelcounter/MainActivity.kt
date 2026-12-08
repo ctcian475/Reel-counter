@@ -1,6 +1,8 @@
 package com.example.reelcounter
 
+import android.animation.Animator
 import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -23,6 +25,7 @@ import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -37,12 +40,16 @@ class MainActivity : Activity() {
     private var txt = 0
     private var sub = 0
     private var chip = 0
-    private val orange = Color.parseColor("#FF8A00")
-    private val pink = Color.parseColor("#E91E63")
-    private val accent = Color.parseColor("#FF6D00")
+    private var orange = 0
+    private var pink = 0
+    private var accent = 0
 
     private var scrollView: ScrollView? = null
-    private var spin: ObjectAnimator? = null
+    private val anims = ArrayList<Animator>()
+
+    private val themeNames = listOf("Sunset", "Neon", "Purple", "Green", "Fire")
+    private val themeA = listOf("#FF8A00", "#00B0FF", "#AA00FF", "#00C853", "#FF1744")
+    private val themeB = listOf("#E91E63", "#2962FF", "#E040FB", "#00BFA5", "#FF9100")
 
     private val icons = listOf(
         "🎬", "📱", "🔥", "⏱️", "🚫", "👀",
@@ -66,22 +73,39 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        spin?.cancel()
+        cancelAnims()
+    }
+
+    private fun cancelAnims() {
+        for (a in anims) a.cancel()
+        anims.clear()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        val r = (Color.red(a) * (1 - t) + Color.red(b) * t).toInt()
+        val g = (Color.green(a) * (1 - t) + Color.green(b) * t).toInt()
+        val bl = (Color.blue(a) * (1 - t) + Color.blue(b) * t).toInt()
+        return Color.rgb(r, g, bl)
+    }
+
     @Suppress("DEPRECATION")
     private fun render() {
-        spin?.cancel()
+        cancelAnims()
         iconCells.clear()
         colorCells.clear()
 
+        val ti = Store.theme(this).coerceIn(0, themeA.size - 1)
+        orange = Color.parseColor(themeA[ti])
+        pink = Color.parseColor(themeB[ti])
+        accent = orange
+
         dark = Store.dark(this)
         bg = Color.parseColor(if (dark) "#0E0E16" else "#F1F2F8")
-        card = Color.parseColor(if (dark) "#191925" else "#FFFFFF")
-        border = Color.parseColor(if (dark) "#2A2A3A" else "#E4E6F0")
-        chip = Color.parseColor(if (dark) "#242434" else "#EEF0F8")
+        card = Color.parseColor(if (dark) "#D0191925" else "#E8FFFFFF")
+        border = Color.parseColor(if (dark) "#33FFFFFF" else "#1A000000")
+        chip = Color.parseColor(if (dark) "#40303048" else "#EEF0F8")
         txt = if (dark) Color.WHITE else Color.parseColor("#111118")
         sub = Color.parseColor(if (dark) "#9A9AB0" else "#666680")
 
@@ -96,6 +120,7 @@ class MainActivity : Activity() {
         val lm = Store.limitMin(this)
         val count = Store.count(this, today)
         val ms = Store.millis(this, today)
+        val hasLimit = lr > 0 || lm > 0
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -107,10 +132,9 @@ class MainActivity : Activity() {
         val header = LinearLayout(this)
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = Gravity.CENTER_VERTICAL
-        header.addView(
-            tv("Reel Counter", 26f, txt, true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
+        val title = tv("Reel Counter", 28f, txt, true)
+        title.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val themeBtn = TextView(this)
         themeBtn.text = if (dark) "☀️" else "🌙"
         themeBtn.textSize = 22f
@@ -125,7 +149,7 @@ class MainActivity : Activity() {
         header.addView(themeBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
 
-        // ================= hero (3D tilt + spinning icon) =================
+        // ================= hero (3D tilt + ring + spinning icon) =================
         val hero = LinearLayout(this)
         hero.orientation = LinearLayout.VERTICAL
         hero.setPadding(dp(22), dp(20), dp(22), dp(20))
@@ -139,6 +163,10 @@ class MainActivity : Activity() {
         hlp.topMargin = dp(18)
         hero.layoutParams = hlp
 
+        var f = 0f
+        if (lr > 0) f = maxOf(f, count.toFloat() / lr)
+        if (lm > 0) f = maxOf(f, ms.toFloat() / (lm * 60000f))
+
         val heroTop = LinearLayout(this)
         heroTop.orientation = LinearLayout.HORIZONTAL
         heroTop.gravity = Gravity.CENTER_VERTICAL
@@ -146,35 +174,33 @@ class MainActivity : Activity() {
         heroLeft.orientation = LinearLayout.VERTICAL
         heroLeft.addView(tv("AAJ KI REELS", 12f, Color.argb(220, 255, 255, 255), true))
         val big = tv("0", 62f, Color.WHITE, true)
+        big.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
         big.setShadowLayer(dp(6).toFloat(), 0f, dp(3).toFloat(), Color.argb(90, 0, 0, 0))
         heroLeft.addView(big)
         heroTop.addView(heroLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        val ringBox = FrameLayout(this)
+        val ring = Ring(this, f.coerceIn(0f, 1f), hasLimit)
+        ringBox.addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val bigIcon = TextView(this)
         bigIcon.text = Store.icon(this)
-        bigIcon.textSize = 52f
+        bigIcon.textSize = 36f
         bigIcon.gravity = Gravity.CENTER
         bigIcon.cameraDistance = resources.displayMetrics.density * 9000f
-        heroTop.addView(bigIcon, LinearLayout.LayoutParams(dp(84), dp(84)))
+        ringBox.addView(bigIcon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        heroTop.addView(ringBox, LinearLayout.LayoutParams(dp(100), dp(100)))
         hero.addView(heroTop)
 
         hero.addView(tv("⏱  ${Store.fmt(ms)} time spent", 15f, Color.WHITE, false))
-
-        if (lr > 0 || lm > 0) {
-            var f = 0f
-            if (lr > 0) f = maxOf(f, count.toFloat() / lr)
-            if (lm > 0) f = maxOf(f, ms.toFloat() / (lm * 60000f))
-            val pb = Progress(this, f.coerceIn(0f, 1f))
-            val plp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10))
-            plp.topMargin = dp(14)
-            hero.addView(pb, plp)
-            val pct = (f * 100).toInt()
-            hero.addView(
-                tv(if (pct > 100) "Limit cross ho gayi 🔥" else "Limit ka $pct% use hua", 12f, Color.argb(230, 255, 255, 255), false)
+        val pct = (f * 100).toInt()
+        hero.addView(
+            tv(
+                if (!hasLimit) "Neeche limit set karo 👇"
+                else if (pct > 100) "Limit cross ho gayi 🔥"
+                else "Limit ka $pct% use hua",
+                12f, Color.argb(230, 255, 255, 255), false
             )
-        } else {
-            hero.addView(tv("Neeche limit set karo 👇", 12f, Color.argb(230, 255, 255, 255), false))
-        }
+        )
 
         hero.setOnTouchListener { v, e ->
             when (e.action) {
@@ -195,22 +221,28 @@ class MainActivity : Activity() {
         root.addView(hero)
 
         val counter = ValueAnimator.ofInt(0, count)
-        counter.duration = 700
-        counter.addUpdateListener { big.text = (it.animatedValue as Int).toString() }
+        counter.duration = 800
+        counter.addUpdateListener {
+            big.text = (it.animatedValue as Int).toString()
+            ring.prog = it.animatedFraction
+            ring.invalidate()
+        }
         counter.start()
+        anims.add(counter)
 
         val sp = ObjectAnimator.ofFloat(bigIcon, "rotationY", 0f, 360f)
         sp.duration = 4500
         sp.repeatCount = ValueAnimator.INFINITE
         sp.interpolator = LinearInterpolator()
         sp.start()
-        spin = sp
+        anims.add(sp)
 
         // ================= streak + best =================
         val rowS = LinearLayout(this)
         rowS.orientation = LinearLayout.HORIZONTAL
-        val sc = mini("🔥 Streak", if (lr == 0 && lm == 0) "—" else "${Store.streak(this)} din", accent)
-        val bc = mini("🏆 Best", if (lr == 0 && lm == 0) "—" else "${Store.best(this)} din", Color.parseColor("#FFB300"))
+        val streak = Store.streak(this)
+        val sc = mini("🔥 Streak", if (!hasLimit) "—" else "$streak din", accent)
+        val bc = mini("🏆 Best", if (!hasLimit) "—" else "${Store.best(this)} din", Color.parseColor("#FFB300"))
         val l1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         l1.topMargin = dp(14)
         l1.marginEnd = dp(7)
@@ -220,6 +252,20 @@ class MainActivity : Activity() {
         rowS.addView(sc, l1)
         rowS.addView(bc, l2)
         root.addView(rowS)
+        if (hasLimit && streak > 0) {
+            val sv = sc.getChildAt(1) as TextView
+            sv.pivotX = 0f
+            val pa = ObjectAnimator.ofPropertyValuesHolder(
+                sv,
+                PropertyValuesHolder.ofFloat("scaleX", 1f, 1.12f),
+                PropertyValuesHolder.ofFloat("scaleY", 1f, 1.12f)
+            )
+            pa.duration = 900
+            pa.repeatCount = ValueAnimator.INFINITE
+            pa.repeatMode = ValueAnimator.REVERSE
+            pa.start()
+            anims.add(pa)
+        }
         if (Store.level(this) == 2) {
             root.addView(tv("Aaj limit cross ho gayi, streak tut gayi 😔", 13f, Color.parseColor("#E53935"), true))
         }
@@ -234,11 +280,28 @@ class MainActivity : Activity() {
             labels.add(d.dayOfWeek.name.take(3))
             values.add(Store.count(this, d))
         }
-        c3.addView(
-            BarChart(this, labels, values, orange, pink, sub, lr),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200))
-        )
+        val chart = BarChart(this, labels, values, orange, pink, sub, lr)
+        c3.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
         root.addView(c3)
+        chart.play()
+
+        // ================= heatmap =================
+        val c7 = card()
+        c7.addView(tv("🗓 Pichhle 5 hafte", 15f, txt, true))
+        c7.addView(tv("Jitna gehra rang, utni zyada reels (laal = limit cross)", 12f, sub, false))
+        val start = today.minusDays((today.dayOfWeek.value - 1).toLong()).minusWeeks(4)
+        val hc = ArrayList<Int>()
+        val hf = ArrayList<Boolean>()
+        for (i in 0 until 35) {
+            val d = start.plusDays(i.toLong())
+            hf.add(d.isAfter(today))
+            hc.add(if (d.isAfter(today)) 0 else Store.count(this, d))
+        }
+        val heat = Heat(this, hc, hf, orange, chip, sub, lr)
+        val hlp2 = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        hlp2.topMargin = dp(10)
+        c7.addView(heat, hlp2)
+        root.addView(c7)
 
         // ================= analytics =================
         val c4 = card()
@@ -267,8 +330,9 @@ class MainActivity : Activity() {
         // ================= total =================
         val rowT = LinearLayout(this)
         rowT.orientation = LinearLayout.HORIZONTAL
+        val tr = Store.totalReels(this)
         val t1 = mini("⏳ Total time", String.format("%.1f ghante", Store.totalMillis(this) / 3600000.0), pink)
-        val t2 = mini("🎞 Total reels", "${Store.totalReels(this)}", orange)
+        val t2 = mini("🎞 Total reels", "$tr", orange)
         val m1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         m1.topMargin = dp(14)
         m1.marginEnd = dp(7)
@@ -279,9 +343,82 @@ class MainActivity : Activity() {
         rowT.addView(t2, m2)
         root.addView(rowT)
 
+        // ================= badges =================
+        val best = maxOf(Store.best(this), streak)
+        val badges = listOf(
+            Triple("🌱", "Shuruat", tr > 0),
+            Triple("🔥", "3 din", hasLimit && best >= 3),
+            Triple("⚡", "7 din", hasLimit && best >= 7),
+            Triple("👑", "30 din", hasLimit && best >= 30),
+            Triple("📉", "Hafta kam", pwk.first > 0 && wk.first < pwk.first),
+            Triple("🏆", "Mahina kam", pmo.first > 0 && mo.first < pmo.first),
+            Triple("🎯", "Limit mein", hasLimit && count > 0 && Store.level(this) == 0),
+            Triple("💎", "Zero din", tr > 0 && Store.count(this, yest) == 0)
+        )
+        val c8 = card()
+        val unlocked = badges.count { it.third }
+        c8.addView(tv("🏅 Badges ($unlocked/${badges.size})", 15f, txt, true))
+        for (chunk in badges.chunked(4)) {
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            val rlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            rlp.topMargin = dp(10)
+            r.layoutParams = rlp
+            for (b in chunk) {
+                val cell = LinearLayout(this)
+                cell.orientation = LinearLayout.VERTICAL
+                cell.gravity = Gravity.CENTER
+                cell.setPadding(0, dp(8), 0, dp(8))
+                val e = TextView(this)
+                e.text = b.first
+                e.textSize = 28f
+                e.gravity = Gravity.CENTER
+                val n = tv(b.second, 11f, if (b.third) txt else sub, b.third)
+                n.gravity = Gravity.CENTER
+                cell.addView(e)
+                cell.addView(n)
+                cell.alpha = if (b.third) 1f else 0.35f
+                cell.background = if (b.third) roundBg(chip, dp(14), accent) else roundBg(chip, dp(14), border)
+                val clp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                clp.setMargins(dp(3), 0, dp(3), 0)
+                r.addView(cell, clp)
+            }
+            c8.addView(r)
+        }
+        root.addView(c8)
+
+        // ================= app theme =================
+        val c9 = card()
+        c9.addView(tv("🌈 App theme", 15f, txt, true))
+        val tr2 = LinearLayout(this)
+        tr2.orientation = LinearLayout.HORIZONTAL
+        tr2.setPadding(0, dp(10), 0, dp(2))
+        for (i in themeA.indices) {
+            val dot = View(this)
+            val g = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor(themeA[i]), Color.parseColor(themeB[i]))
+            )
+            g.shape = GradientDrawable.OVAL
+            if (i == ti) g.setStroke(dp(3), txt) else g.setStroke(dp(1), border)
+            dot.background = g
+            dot.elevation = dp(4).toFloat()
+            dot.setOnClickListener {
+                Store.setTheme(this, i)
+                render()
+            }
+            press(dot)
+            val dlp = LinearLayout.LayoutParams(dp(46), dp(46))
+            dlp.marginEnd = dp(12)
+            tr2.addView(dot, dlp)
+        }
+        c9.addView(tr2)
+        c9.addView(tv(themeNames[ti], 12f, sub, false))
+        root.addView(c9)
+
         // ================= customise overlay =================
         val c5 = card()
-        c5.addView(tv("🎨 Screen wala logo", 15f, txt, true))
+        c5.addView(tv("🎭 Screen wala logo", 15f, txt, true))
         c5.addView(tv("Reels dekhte waqt jo bubble dikhta hai", 12f, sub, false))
 
         val pv = TextView(this)
@@ -307,6 +444,7 @@ class MainActivity : Activity() {
                 cell.setOnClickListener {
                     Store.setIcon(this, ic)
                     refreshPicker()
+                    bigIcon.text = ic
                 }
                 press(cell)
                 val clp = LinearLayout.LayoutParams(0, dp(48), 1f)
@@ -340,19 +478,25 @@ class MainActivity : Activity() {
 
         // ================= limits =================
         val c6 = card()
-        c6.addView(tv("⚙️ Daily limit (0 = off)", 15f, txt, true))
+        c6.addView(tv("⚙️ Limit aur break (0 = off)", 15f, txt, true))
         val etReels = field("Max reels / din", lr)
         val etMin = field("Max minutes / din", lm)
+        val etBreak = field("Break popup har kitni reels baad", Store.breakEvery(this))
         c6.addView(etReels)
         c6.addView(etMin)
-        val save = btn("Save limit", orange, pink) {
+        c6.addView(etBreak)
+        val save = btn("Save", orange, pink) {
             val r = etReels.text.toString().toIntOrNull() ?: 0
             val m = etMin.text.toString().toIntOrNull() ?: 0
+            val b = etBreak.text.toString().toIntOrNull() ?: 0
             Store.setLimits(this, maxOf(r, 0), maxOf(m, 0))
-            Toast.makeText(this, "Limit save ho gayi ✅", Toast.LENGTH_SHORT).show()
+            Store.setBreakEvery(this, maxOf(b, 0))
+            Toast.makeText(this, "Save ho gaya ✅", Toast.LENGTH_SHORT).show()
             render()
         }
-        c6.addView(save)
+        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
+        slp.topMargin = dp(12)
+        c6.addView(save, slp)
         c6.addView(tv("Limit ke 80% par warning aayegi. Limit cross hui to streak tut jayegi.", 12f, sub, false))
         root.addView(c6)
 
@@ -364,8 +508,17 @@ class MainActivity : Activity() {
         elp.topMargin = dp(18)
         root.addView(enable, elp)
 
+        // entrance animation (cards slide up one by one)
+        for (i in 0 until root.childCount) {
+            val v = root.getChildAt(i)
+            v.alpha = 0f
+            v.translationY = dp(28).toFloat()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(i * 60L).setDuration(420).start()
+        }
+
         val scroll = ScrollView(this)
-        scroll.setBackgroundColor(bg)
+        val sbg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(bg, blend(bg, orange, if (dark) 0.16f else 0.10f)))
+        scroll.background = sbg
         scroll.clipChildren = false
         scroll.addView(root)
         scrollView = scroll
@@ -377,7 +530,7 @@ class MainActivity : Activity() {
         val cur = Store.icon(this)
         val curCol = Store.bubbleColor(this)
         for ((ic, cell) in iconCells) {
-            cell.background = if (ic == cur) roundBg(Color.argb(60, 255, 109, 0), dp(14), accent, dp(2))
+            cell.background = if (ic == cur) roundBg(Color.argb(60, Color.red(accent), Color.green(accent), Color.blue(accent)), dp(14), accent, dp(2))
             else roundBg(chip, dp(14), border)
         }
         for ((col, dot) in colorCells) {
@@ -486,7 +639,9 @@ class MainActivity : Activity() {
         val l = card()
         l.setPadding(dp(16), dp(14), dp(16), dp(14))
         l.addView(tv(label, 12f, sub, false))
-        l.addView(tv(value, 22f, color, true))
+        val v = tv(value, 22f, color, true)
+        v.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        l.addView(v)
         return l
     }
 
@@ -532,18 +687,81 @@ class MainActivity : Activity() {
         return e
     }
 
-    private class Progress(ctx: Context, val frac: Float) : View(ctx) {
+    // ---------- custom views ----------
+
+    private class Ring(ctx: Context, val frac: Float, val hasLimit: Boolean) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        var prog = 0f
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val d = resources.displayMetrics.density
+            val sw = 8f * d
+            p.style = Paint.Style.STROKE
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeWidth = sw
+            val r = RectF(sw, sw, width - sw, height - sw)
+            p.color = Color.argb(80, 255, 255, 255)
+            canvas.drawArc(r, 0f, 360f, false, p)
+            if (hasLimit && frac > 0f) {
+                p.color = Color.WHITE
+                canvas.drawArc(r, -90f, 360f * frac * prog, false, p)
+            }
+        }
+    }
+
+    private class Heat(
+        ctx: Context,
+        val counts: List<Int>,
+        val future: List<Boolean>,
+        val colorA: Int,
+        val cellBg: Int,
+        val textColor: Int,
+        val limit: Int
+    ) : View(ctx) {
+        private val d = ctx.resources.displayMetrics.density
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val t = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val gap = 5f * d
+        private val labelH = 20f * d
+        private val rows = counts.size / 7
+        private val days = listOf("M", "T", "W", "T", "F", "S", "S")
+
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val w = MeasureSpec.getSize(widthSpec)
+            val cell = (w - gap * 6) / 7f
+            val h = labelH + rows * cell + (rows - 1) * gap
+            setMeasuredDimension(w, h.toInt())
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
-            val h = height.toFloat()
-            p.color = Color.argb(80, 255, 255, 255)
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), h / 2, h / 2, p)
-            p.color = Color.WHITE
-            val fw = maxOf(w * frac, h)
-            canvas.drawRoundRect(RectF(0f, 0f, fw, h), h / 2, h / 2, p)
+            val cell = (w - gap * 6) / 7f
+            t.color = textColor
+            t.textSize = 11f * d
+            t.textAlign = Paint.Align.CENTER
+            val max = maxOf(counts.maxOrNull() ?: 0, 1)
+            for (c in 0 until 7) {
+                canvas.drawText(days[c], c * (cell + gap) + cell / 2, labelH - 6f * d, t)
+            }
+            for (i in counts.indices) {
+                val r = i / 7
+                val c = i % 7
+                val x = c * (cell + gap)
+                val y = labelH + r * (cell + gap)
+                val n = counts[i]
+                if (future[i]) {
+                    p.color = Color.argb(30, Color.red(cellBg), Color.green(cellBg), Color.blue(cellBg))
+                } else if (n == 0) {
+                    p.color = cellBg
+                } else {
+                    val a = (255 * (0.28f + 0.72f * n / max)).toInt()
+                    val base = if (limit > 0 && n > limit) Color.parseColor("#E53935") else colorA
+                    p.color = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
+                }
+                canvas.drawRoundRect(RectF(x, y, x + cell, y + cell), 8f * d, 8f * d, p)
+            }
         }
     }
 
@@ -561,6 +779,18 @@ class MainActivity : Activity() {
         private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
         private val text = Paint(Paint.ANTI_ALIAS_FLAG)
         private val line = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var prog = 1f
+
+        fun play() {
+            prog = 0f
+            val a = ValueAnimator.ofFloat(0f, 1f)
+            a.duration = 800
+            a.addUpdateListener {
+                prog = it.animatedValue as Float
+                invalidate()
+            }
+            a.start()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -582,7 +812,7 @@ class MainActivity : Activity() {
             val r = 10f * d
 
             for (i in values.indices) {
-                val bh = chartH * values[i] / max
+                val bh = chartH * values[i] / max * prog
                 val left = i * slot + slot * 0.2f
                 val right = i * slot + slot * 0.8f
                 val top = base - bh

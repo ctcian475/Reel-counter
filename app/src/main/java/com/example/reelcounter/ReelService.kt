@@ -1,6 +1,7 @@
 package com.example.reelcounter
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.ObjectAnimator
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -10,12 +11,14 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.time.LocalDate
 
 class ReelService : AccessibilityService() {
     private var bubble: TextView? = null
+    private var popup: View? = null
     private var lastIndex = -1
     private var lastEventTime = 0L
     private val insta = "com.instagram.android"
@@ -46,8 +49,9 @@ class ReelService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val current = rootInActiveWindow?.packageName?.toString()
-            if (current != null && current != insta) {
+            if (current != null && current != insta && current != packageName) {
                 bubble?.visibility = View.GONE
+                hidePopup()
                 lastIndex = -1
                 lastEventTime = 0L
             }
@@ -86,6 +90,10 @@ class ReelService : AccessibilityService() {
             if (lvl == 2) {
                 Store.breach(this)
                 Toast.makeText(this, "🔥 Limit cross ho gayi! Streak khatam.", Toast.LENGTH_LONG).show()
+                bubble?.let {
+                    ObjectAnimator.ofFloat(it, "translationX", 0f, -30f, 30f, -30f, 30f, 0f)
+                        .setDuration(500).start()
+                }
             } else {
                 Toast.makeText(this, "⚠️ Limit ke paas ho. Agla reel streak tod sakta hai!", Toast.LENGTH_LONG).show()
             }
@@ -102,6 +110,74 @@ class ReelService : AccessibilityService() {
         }
         bubble?.background = pill(bg)
         bubble?.visibility = View.VISIBLE
+
+        // break popup
+        val be = Store.breakEvery(this)
+        if (addReel == 1 && be > 0 && count % be == 0) showBreak(count)
+    }
+
+    private fun showBreak(n: Int) {
+        if (popup != null) return
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.setPadding(70, 60, 70, 60)
+        val g = GradientDrawable()
+        g.setColor(Color.argb(245, 20, 20, 32))
+        g.cornerRadius = 70f
+        g.setStroke(3, Color.argb(120, 255, 255, 255))
+        box.background = g
+        box.minimumWidth = 760
+
+        val t1 = TextView(this)
+        t1.text = "⏸ Thoda break lo!"
+        t1.textSize = 24f
+        t1.setTextColor(Color.WHITE)
+        t1.setTypeface(t1.typeface, Typeface.BOLD)
+        t1.gravity = Gravity.CENTER
+        box.addView(t1)
+
+        val t2 = TextView(this)
+        t2.text = "Aaj $n reels dekh chuke ho. Ek lambi saans lo 😮‍💨"
+        t2.textSize = 16f
+        t2.setTextColor(Color.argb(220, 255, 255, 255))
+        t2.gravity = Gravity.CENTER
+        t2.setPadding(0, 24, 0, 36)
+        box.addView(t2)
+
+        val b = TextView(this)
+        b.text = "Theek hai"
+        b.textSize = 17f
+        b.setTextColor(Color.WHITE)
+        b.setTypeface(b.typeface, Typeface.BOLD)
+        b.gravity = Gravity.CENTER
+        b.setPadding(80, 28, 80, 28)
+        val bg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.parseColor("#FF8A00"), Color.parseColor("#E91E63")))
+        bg.cornerRadius = 80f
+        b.background = bg
+        b.setOnClickListener { hidePopup() }
+        box.addView(b)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.CENTER
+        getSystemService(WindowManager::class.java).addView(box, params)
+        popup = box
+        box.postDelayed({ hidePopup() }, 12000)
+    }
+
+    private fun hidePopup() {
+        val p = popup ?: return
+        popup = null
+        try {
+            getSystemService(WindowManager::class.java).removeView(p)
+        } catch (e: Exception) {
+        }
     }
 
     private fun pill(color: Int): GradientDrawable {

@@ -64,6 +64,16 @@ object Store {
         p(c).edit().putInt("bubble", v).apply()
     }
 
+    // ---- color theme + break popup ----
+    fun theme(c: Context): Int = p(c).getInt("theme", 0)
+    fun setTheme(c: Context, v: Int) {
+        p(c).edit().putInt("theme", v).apply()
+    }
+    fun breakEvery(c: Context): Int = p(c).getInt("break_every", 0)
+    fun setBreakEvery(c: Context, v: Int) {
+        p(c).edit().putInt("break_every", v).apply()
+    }
+
     // ---- limit state: 0 ok, 1 near/at limit, 2 crossed ----
     fun level(c: Context): Int {
         val d = LocalDate.now()
