@@ -7,6 +7,15 @@ android {
     namespace 'com.example.reelcounter'
     compileSdk 34
 
+    signingConfigs {
+        debug {
+            storeFile file('reelcounter.keystore')
+            storePassword 'reelcounter'
+            keyAlias 'reelcounter'
+            keyPassword 'reelcounter'
+        }
+    }
+
     defaultConfig {
         applicationId "com.example.reelcounter"
         minSdk 26
